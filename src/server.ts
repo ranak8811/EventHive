@@ -1,11 +1,12 @@
-import express, { type Request, type Response } from "express";
-import config from "./config";
+import app from "./app";
+import { connectDB } from "./config/db";
+import config from "./config/env";
 
-const app = express();
+const main = async () => {
+  connectDB();
+};
 
-app.get("/", (req: Request, res: Response) => {
-  console.log("event hive");
-});
+main();
 
 app.listen(config.port, () => {
   console.log(`Server is running on port ${config.port}`);
