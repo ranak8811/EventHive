@@ -1,0 +1,28 @@
+import type { NextFunction, Request, Response } from "express";
+import AppError from "../../utils/AppError";
+import { bookingService } from "./booking.service";
+import responseFormat from "../../utils/responseFormat";
+
+const addBooking = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user?.id) {
+      throw new AppError(401, "Unauthorized");
+    }
+
+    const { id } = req.params;
+    const result = await bookingService.addBookingToDB(req.body, req.user.id);
+
+    responseFormat(res, {
+      statusCode: 201,
+      success: true,
+      message: "Tickets booked successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const bookingController = {
+  addBooking,
+};
