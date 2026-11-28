@@ -96,8 +96,106 @@ const getSingleEventsFromDB = async (id: string) => {
   return event.rows[0];
 };
 
+const updateEventOnDB = async (
+  payload: Partial<IEvent>,
+  id: string,
+  organizerId: number,
+) => {
+  if (!/^\d+$/.test(id) || Number(id) <= 0) {
+    throw new AppError(400, "Invalid event id");
+  }
+
+  const existingEvent = await pool.query(
+    `
+      SELECT * FROM events WHERE id = $1
+    `,
+    [id],
+  );
+
+  if (existingEvent.rowCount === 0) {
+    throw new AppError(404, "Event not found");
+  }
+
+  if (existingEvent.rows[0].organizer_id !== organizerId) {
+    throw new AppError(403, "Forbidden: you can only update your own events");
+  }
+
+  const allowedFields = [
+    "title",
+    "description",
+    "category",
+    "date",
+    "location",
+    "total_seats",
+    "price",
+  ] as const;
+
+  const setClauses: string[] = [];
+  const values: unknown[] = [];
+  let paramIndex = 1;
+
+  for (const field of allowedFields) {
+    const value = payload[field];
+
+    if (value === undefined) continue;
+
+    if (field === "total_seats") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
+        throw new AppError(400, "total_seats must be a positive integer (> 0)");
+      }
+
+      const sold = 0;
+      const newAvailableSeats = value - sold;
+
+      if (newAvailableSeats < 0) {
+        throw new AppError(
+          400,
+          `total_seats cannot be less than confirmed tickets already sold (${sold})`,
+        );
+      }
+
+      setClauses.push(`total_seats = $${paramIndex++}`);
+      values.push(value);
+
+      setClauses.push(`available_seats = $${paramIndex++}`);
+      values.push(newAvailableSeats);
+
+      continue;
+    }
+
+    if (field === "price") {
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+        throw new AppError(400, "price must be a non-negative number (>= 0)");
+      }
+    }
+
+    setClauses.push(`${field} = $${paramIndex++}`);
+    values.push(value);
+  }
+
+  if (setClauses.length === 0) {
+    throw new AppError(400, "No valid fields provided to update");
+  }
+
+  setClauses.push(`updated_at = NOW()`);
+  values.push(id);
+
+  const updatedEvent = await pool.query(
+    `
+        UPDATE events
+          SET ${setClauses.join(", ")}
+          WHERE id = $${paramIndex}
+        RETURNING *
+      `,
+    values,
+  );
+
+  return updatedEvent.rows[0];
+};
+
 export const eventService = {
   createEventIntoDB,
   getAllEventsFromDB,
   getSingleEventsFromDB,
+  updateEventOnDB,
 };
