@@ -5,6 +5,10 @@ dotenv.config({
   path: path.join(process.cwd(), ".env"),
 });
 
+if (!process.env.JWT_SECRET) {
+  throw new Error("JWT_SECRET is not defined in .env");
+}
+
 const config = {
   port: process.env.PORT,
   database_url: process.env.DATABASE_URL,
