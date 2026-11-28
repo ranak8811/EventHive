@@ -23,6 +23,26 @@ const addBooking = async (req: Request, res: Response, next: NextFunction) => {
   }
 };
 
+const getBookings = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (!req.user?.id) {
+      throw new AppError(401, "Unauthorized");
+    }
+
+    const result = await bookingService.getBookingsFromDB(req.user.id);
+
+    responseFormat(res, {
+      statusCode: 201,
+      success: true,
+      message: "Bookings retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const bookingController = {
   addBooking,
+  getBookings,
 };

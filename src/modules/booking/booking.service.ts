@@ -97,6 +97,38 @@ const addBookingToDB = async (
   }
 };
 
+const getBookingsFromDB = async (userId: number) => {
+  const bookings = await pool.query(
+    `
+            SELECT 
+                b.event_id,
+                json_build_object(
+                    e.id,
+                    e.title,
+                    e.date,
+                    e.location
+                ) AS events,
+                b.tickets_booked,
+                b.total_price,
+                b.status,
+                b.created_at
+
+            FROM bookings b
+            JOIN events e
+            ON b.event_id = e.id
+            WHERE attendee_id = $1
+        `,
+    [userId],
+  );
+
+  if (bookings.rowCount === 0) {
+    throw new AppError(404, "No bookings found");
+  }
+
+  return bookings.rows;
+};
+
 export const bookingService = {
   addBookingToDB,
+  getBookingsFromDB,
 };
