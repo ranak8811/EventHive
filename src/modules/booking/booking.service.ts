@@ -60,7 +60,7 @@ const addBookingToDB = async (
     const total_price = event.rows[0].price * tickets_booked;
     const available_seats = event.rows[0].available_seats - tickets_booked;
 
-    await pool.query(
+    await client.query(
       `
         UPDATE events 
             SET available_seats = $1,
@@ -70,7 +70,7 @@ const addBookingToDB = async (
       [available_seats, event_id],
     );
 
-    const booking = await pool.query(
+    const booking = await client.query(
       `
             INSERT INTO bookings (
                 event_id,
@@ -107,7 +107,7 @@ const getBookingsFromDB = async (userId: number) => {
                     e.title,
                     e.date,
                     e.location
-                ) AS events,
+                ) AS event,
                 b.tickets_booked,
                 b.total_price,
                 b.status,
@@ -128,7 +128,87 @@ const getBookingsFromDB = async (userId: number) => {
   return bookings.rows;
 };
 
+const cancelBookingOnDB = async (userId: number, bookingId: string) => {
+  if (!/^\d+$/.test(bookingId) || Number(bookingId) <= 0) {
+    throw new AppError(400, "Invalid booking id");
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const booking = await client.query(
+      `
+            SELECT
+              b.id,
+              b.event_id,
+              b.attendee_id,
+              b.tickets_booked,
+              b.status,
+              e.date AS event_date
+            FROM bookings b
+            JOIN events e ON b.event_id = e.id
+            WHERE b.id = $1
+            FOR UPDATE OF b, e
+          `,
+      [bookingId],
+    );
+
+    if (booking.rowCount === 0) {
+      throw new AppError(404, "Booking not found");
+    }
+
+    const row = booking.rows[0];
+
+    if (row.attendee_id !== userId) {
+      throw new AppError(403, "You are forbidden");
+    }
+
+    if (row.status === "cancelled") {
+      throw new AppError(409, "This booking has already been cancelled");
+    }
+
+    if (new Date(row.event_date).getTime() <= Date.now()) {
+      throw new AppError(
+        400,
+        "Booking cannot be cancelled after the event has started",
+      );
+    }
+
+    const updatedBooking = await client.query(
+      `
+            UPDATE bookings
+            SET status = 'cancelled',
+                updated_at = NOW()
+            WHERE id = $1
+            RETURNING *
+          `,
+      [bookingId],
+    );
+
+    await client.query(
+      `
+            UPDATE events
+            SET available_seats = available_seats + $1,
+                updated_at = NOW()
+            WHERE id = $2
+          `,
+      [row.tickets_booked, row.event_id],
+    );
+
+    await client.query("COMMIT");
+    return updatedBooking.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
 export const bookingService = {
   addBookingToDB,
   getBookingsFromDB,
+  cancelBookingOnDB,
 };

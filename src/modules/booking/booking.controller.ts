@@ -42,7 +42,34 @@ const getBookings = async (req: Request, res: Response, next: NextFunction) => {
   }
 };
 
+const cancelBooking = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  try {
+    if (!req.user?.id) {
+      throw new AppError(401, "Unauthorized");
+    }
+    const { id } = req.params;
+    const result = await bookingService.cancelBookingOnDB(
+      req.user.id,
+      id as string,
+    );
+
+    responseFormat(res, {
+      statusCode: 200,
+      success: true,
+      message: "Booking cancelled successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const bookingController = {
   addBooking,
   getBookings,
+  cancelBooking,
 };
