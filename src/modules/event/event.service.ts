@@ -105,92 +105,117 @@ const updateEventOnDB = async (
     throw new AppError(400, "Invalid event id");
   }
 
-  const existingEvent = await pool.query(
-    `
-      SELECT * FROM events WHERE id = $1
-    `,
-    [id],
-  );
+  const client = await pool.connect();
 
-  if (existingEvent.rowCount === 0) {
-    throw new AppError(404, "Event not found");
-  }
+  try {
+    await client.query("BEGIN");
 
-  if (existingEvent.rows[0].organizer_id !== organizerId) {
-    throw new AppError(403, "Forbidden: you can only update your own events");
-  }
+    const existingEvent = await client.query(
+      `
+        SELECT * FROM events WHERE id = $1 FOR UPDATE
+      `,
+      [id],
+    );
 
-  const allowedFields = [
-    "title",
-    "description",
-    "category",
-    "date",
-    "location",
-    "total_seats",
-    "price",
-  ] as const;
+    if (existingEvent.rowCount === 0) {
+      throw new AppError(404, "Event not found");
+    }
 
-  const setClauses: string[] = [];
-  const values: unknown[] = [];
-  let paramIndex = 1;
+    if (existingEvent.rows[0].organizer_id !== organizerId) {
+      throw new AppError(403, "Forbidden: you can only update your own events");
+    }
 
-  for (const field of allowedFields) {
-    const value = payload[field];
+    const allowedFields = [
+      "title",
+      "description",
+      "category",
+      "date",
+      "location",
+      "total_seats",
+      "price",
+    ] as const;
 
-    if (value === undefined) continue;
+    const setClauses: string[] = [];
+    const values: unknown[] = [];
+    let paramIndex = 1;
 
-    if (field === "total_seats") {
-      if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) {
-        throw new AppError(400, "total_seats must be a positive integer (> 0)");
-      }
+    for (const field of allowedFields) {
+      const value = payload[field];
 
-      const sold = 0;
-      const newAvailableSeats = value - sold;
+      if (value === undefined) continue;
 
-      if (newAvailableSeats < 0) {
-        throw new AppError(
-          400,
-          `total_seats cannot be less than confirmed tickets already sold (${sold})`,
+      if (field === "total_seats") {
+        if (
+          typeof value !== "number" ||
+          !Number.isInteger(value) ||
+          value <= 0
+        ) {
+          throw new AppError(400, "total_seats must be a positive integer (> 0)");
+        }
+
+        const soldResult = await client.query(
+          `
+            SELECT COALESCE(SUM(tickets_booked), 0)::int AS sold
+            FROM bookings
+            WHERE event_id = $1 AND status = 'confirmed'
+          `,
+          [id],
         );
+
+        const sold: number = soldResult.rows[0].sold;
+        const newAvailableSeats = value - sold;
+
+        if (newAvailableSeats < 0) {
+          throw new AppError(
+            400,
+            `total_seats cannot be less than confirmed tickets already sold (${sold})`,
+          );
+        }
+
+        setClauses.push(`total_seats = $${paramIndex++}`);
+        values.push(value);
+
+        setClauses.push(`available_seats = $${paramIndex++}`);
+        values.push(newAvailableSeats);
+
+        continue;
       }
 
-      setClauses.push(`total_seats = $${paramIndex++}`);
+      if (field === "price") {
+        if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+          throw new AppError(400, "price must be a non-negative number (>= 0)");
+        }
+      }
+
+      setClauses.push(`${field} = $${paramIndex++}`);
       values.push(value);
-
-      setClauses.push(`available_seats = $${paramIndex++}`);
-      values.push(newAvailableSeats);
-
-      continue;
     }
 
-    if (field === "price") {
-      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-        throw new AppError(400, "price must be a non-negative number (>= 0)");
-      }
+    if (setClauses.length === 0) {
+      throw new AppError(400, "No valid fields provided to update");
     }
 
-    setClauses.push(`${field} = $${paramIndex++}`);
-    values.push(value);
-  }
+    setClauses.push(`updated_at = NOW()`);
+    values.push(id);
 
-  if (setClauses.length === 0) {
-    throw new AppError(400, "No valid fields provided to update");
-  }
-
-  setClauses.push(`updated_at = NOW()`);
-  values.push(id);
-
-  const updatedEvent = await pool.query(
-    `
+    const updatedEvent = await client.query(
+      `
         UPDATE events
           SET ${setClauses.join(", ")}
           WHERE id = $${paramIndex}
         RETURNING *
       `,
-    values,
-  );
+      values,
+    );
 
-  return updatedEvent.rows[0];
+    await client.query("COMMIT");
+    return updatedEvent.rows[0];
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 };
 
 export const eventService = {
