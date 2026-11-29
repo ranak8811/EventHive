@@ -9,7 +9,6 @@ const addBooking = async (req: Request, res: Response, next: NextFunction) => {
       throw new AppError(401, "Unauthorized");
     }
 
-    const { id } = req.params;
     const result = await bookingService.addBookingToDB(req.body, req.user.id);
 
     responseFormat(res, {
@@ -32,7 +31,7 @@ const getBookings = async (req: Request, res: Response, next: NextFunction) => {
     const result = await bookingService.getBookingsFromDB(req.user.id);
 
     responseFormat(res, {
-      statusCode: 201,
+      statusCode: 200,
       success: true,
       message: "Bookings retrieved successfully",
       data: result,
