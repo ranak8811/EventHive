@@ -7,6 +7,23 @@ const createEventIntoDB = async (payload: IEvent, organizerId: number) => {
     payload;
 
   if (
+    !title?.trim() ||
+    !description?.trim() ||
+    !category?.trim() ||
+    !date ||
+    !location?.trim()
+  ) {
+    throw new AppError(
+      400,
+      "title, description, category, date, and location are required",
+    );
+  }
+
+  if (Number.isNaN(new Date(date).getTime())) {
+    throw new AppError(400, "Invalid event date format");
+  }
+
+  if (
     typeof total_seats !== "number" ||
     !Number.isInteger(total_seats) ||
     total_seats <= 0
@@ -49,12 +66,25 @@ const createEventIntoDB = async (payload: IEvent, organizerId: number) => {
   return event.rows[0];
 };
 
-const getAllEventsFromDB = async () => {
-  const events = await pool.query(`
+const getAllEventsFromDB = async (search?: string) => {
+  if (search) {
+    const events = await pool.query(
+      `
       SELECT * FROM events
+      WHERE title ILIKE $1 OR description ILIKE $1
+      ORDER BY created_at DESC
+    `,
+      [`%search%`],
+    );
+
+    return events.rows;
+  } else {
+    const events = await pool.query(`
+      SELECT * FROM events ORDER BY created_at DESC
     `);
 
-  return events.rows;
+    return events.rows;
+  }
 };
 
 const getSingleEventsFromDB = async (id: string) => {
@@ -150,7 +180,10 @@ const updateEventOnDB = async (
           !Number.isInteger(value) ||
           value <= 0
         ) {
-          throw new AppError(400, "total_seats must be a positive integer (> 0)");
+          throw new AppError(
+            400,
+            "total_seats must be a positive integer (> 0)",
+          );
         }
 
         const soldResult = await client.query(

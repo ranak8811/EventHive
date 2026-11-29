@@ -27,7 +27,12 @@ const getAllEvents = async (
   next: NextFunction,
 ) => {
   try {
-    const result = await eventService.getAllEventsFromDB();
+    const search =
+      typeof req.query.search === "string"
+        ? req.query.search.trim()
+        : undefined;
+
+    const result = await eventService.getAllEventsFromDB(search);
 
     responseFormat(res, {
       statusCode: 200,
