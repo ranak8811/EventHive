@@ -6,3 +6,4 @@ dist/
 .env.*
 learn_build/
 *.log
+.vercel
