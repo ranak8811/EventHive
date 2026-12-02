@@ -7,7 +7,12 @@
     // Environment Settings
     "module": "esnext",
     "target": "esnext",
-    "types": [],
+
+    "moduleResolution": "bundler",
+
+    // For node.js
+    "lib": ["esnext"],
+    "types": ["node"],
 
     // Other Outputs
     "sourceMap": true,

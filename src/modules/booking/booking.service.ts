@@ -120,10 +120,6 @@ const getBookingsFromDB = async (userId: number) => {
     [userId],
   );
 
-  if (bookings.rowCount === 0) {
-    throw new AppError(200, "No bookings found");
-  }
-
   return bookings.rows;
 };
 

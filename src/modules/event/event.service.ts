@@ -74,7 +74,7 @@ const getAllEventsFromDB = async (search?: string) => {
       WHERE title ILIKE $1 OR description ILIKE $1
       ORDER BY created_at DESC
     `,
-      [`%search%`],
+      [`%${search}%`],
     );
 
     return events.rows;
